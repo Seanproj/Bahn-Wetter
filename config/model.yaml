@@ -1,12 +1,12 @@
 # Chosen by pipeline/backtest.py on the tuning folds — do not edit by hand.
-generated_at: '2026-11-03'
+generated_at: '2026-12-04'
 tasks:
   stop_delay6:
     half_life_days: 90
-    prior_strength: 5
+    prior_strength: 20
   stop_cancel:
-    half_life_days: 90
-    prior_strength: 50
+    half_life_days: null
+    prior_strength: 200
   trip_delay6:
     half_life_days: null
     prior_strength: 20
