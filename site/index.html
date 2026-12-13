@@ -3,9 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
     <meta name="description" content="프랑크푸르트 중앙역과 Darmstadt · 공항 · Wiesbaden · Mainz · Hanau 열차 지연 확률을 운세로. 비공식 재미용 서비스." />
-    <meta name="theme-color" content="#1d1430" />
+    <meta name="theme-color" content="#140e22" />
+    <link rel="preload" href="fonts/bw-display.woff2" as="font" type="font/woff2" crossorigin />
     <title>Bahn-Wetter · 열차 지연 예보</title>
     <!-- Link previews (Threads, Instagram, KakaoTalk, …): today's share card, re-rendered every morning. -->
     <meta property="og:type" content="website" />
@@ -25,16 +26,9 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Bahn-Wetter" />
   </head>
-  <body data-sky="cloudy">
-    <div id="sky" aria-hidden="true">
-      <div class="sun"></div>
-      <div class="clouds far"></div>
-      <div class="clouds near"></div>
-      <div class="rain"></div>
-      <div class="flash"></div>
-    </div>
+  <body data-page="home">
     <header class="top">
-      <a class="brand" href="#/">🌦️ Bahn-Wetter</a>
+      <a class="brand" href="#/"><span aria-hidden="true">🔮</span> Bahn-Wetter</a>
       <span class="tag">비공식 · 과거 패턴 기반</span>
     </header>
     <nav class="tabs" aria-label="페이지">

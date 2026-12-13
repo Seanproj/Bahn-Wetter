@@ -44,14 +44,15 @@ export function renderRanking(data: Data, dexLine: string): string {
   ${renderDex(data, dexLine)}
 
   <section class="week-head">
-    <h2>🏆 주간 기록</h2>
+    <p class="kicker"><span>WEEKLY RECORD</span></p>
+    <h2 class="display">주간 기록 🏆</h2>
     <p>${md(r.window.from)} – ${md(r.window.to)} · 데이터 마지막 7일 동안 실제로 얼마나 늦었는지</p>
   </section>
 
-  <section class="card biggest">
+  <section class="card biggest board">
     <h2>이 기간 최대 지연</h2>
     <p><span class="badge">${esc(big.label)}</span> ${md(big.date)} ${big.time} · ${esc(big.destination)}행</p>
-    <p class="big-delay">+${bigText}</p>
+    <p class="flaps" aria-label="+${bigText}">${[...`+${bigText}`].map((c) => (c === " " ? `<i class="gap"></i>` : `<span aria-hidden="true">${c}</span>`)).join("")}</p>
   </section>
 
   <section class="card">

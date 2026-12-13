@@ -8,12 +8,15 @@ type Profile = Data["corridor"]["characters"][string];
 
 // ── Character cards ─────────────────────────────────────────────────────
 
-interface Persona {
+export interface Persona {
+  key: PersonaKey; // character art: site/public/chars/<key>.webp (art/characters.py)
   emoji: string;
   name: string;
   quote: string;
   color: string;
 }
+
+type PersonaKey = "ghost" | "sloth" | "rocket" | "dog" | "rabbit" | "turtle" | "commuter";
 
 const DEX_SIZE = 12;
 
@@ -25,38 +28,88 @@ export function dexLines(data: Data): string[] {
     .map(([line]) => line);
 }
 
-/** Persona from the line's own record, compared with the other dex lines. First rule that fits wins. */
-export function persona(line: string, data: Data): Persona {
-  const all = dexLines(data).map((l) => data.corridor.characters[l]);
-  const s = data.corridor.characters[line];
-  const max = (k: keyof Profile) => Math.max(...all.map((x) => x[k]));
-  const min = (k: keyof Profile) => Math.min(...all.map((x) => x[k]));
-  if (s.cancel === max("cancel") && s.cancel >= 0.05)
-    return { emoji: "👻", name: "잠수왕", quote: `${Math.round(1 / s.cancel)}번 중 1번은 홀연히 사라져요`, color: "var(--dex-ghost)" };
-  if (s.p6 === max("p6"))
-    return { emoji: "🦥", name: "지각대장", quote: `${freqText(s.p6)}는 6분 넘게 늦어요. 그래도 결국 와요`, color: "var(--dex-sloth)" };
-  if (s.p6 === min("p6"))
-    return { emoji: "🐕", name: "성실한 모범생", quote: `95%는 ${s.p95}분 안에 도착. 믿고 타는 열차`, color: "var(--dex-dog)" };
-  if (s.early >= 0.04)
-    return { emoji: "🐇", name: "성격 급한 토끼", quote: `${Math.round(1 / s.early)}번 중 1번은 일찍 와 있어요`, color: "var(--dex-rabbit)" };
-  return { emoji: "🐢", name: "느긋한 거북이", quote: `평균 ${s.mean}분 늦어요. 서두르지 않는 타입`, color: "var(--dex-turtle)" };
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+};
+
+/** Natural frequency for a persona quote, never more than 3 points off ("100번 중 45번", "14번 중 1번"). */
+const times = (p: number) => freqText(p).replace(/대/g, "번");
+
+function make(key: PersonaKey, s: Profile): Persona {
+  switch (key) {
+    case "ghost": return { key, emoji: "👻", name: "잠수왕", quote: `${times(s.cancel)}은 홀연히 사라져요`, color: "var(--dex-ghost)" };
+    case "sloth": return { key, emoji: "🦥", name: "지각대장", quote: `${times(s.p6)}은 6분 넘게 늦어요. 그래도 결국 와요`, color: "var(--dex-sloth)" };
+    case "rocket": return { key, emoji: "🚀", name: "폭주기관차", quote: `30분 넘는 대지각이 ${times(s.p30)}. 한번 늦으면 크게 늦어요`, color: "var(--dex-rocket)" };
+    case "dog": return { key, emoji: "🐕", name: "성실한 모범생", quote: `95%는 ${s.p95}분 안에 도착. 믿고 타는 열차`, color: "var(--dex-dog)" };
+    case "rabbit": return { key, emoji: "🐇", name: "성격 급한 토끼", quote: `${times(s.early)}은 일찍 와 있어요`, color: "var(--dex-rabbit)" };
+    case "turtle": return { key, emoji: "🐢", name: "느긋한 거북이", quote: `평균 ${s.mean}분 늦어요. 서두르지 않는 타입`, color: "var(--dex-turtle)" };
+    default: return { key, emoji: "🚆", name: "무난한 통근러", quote: `6분↑ 지연 ${pct(s.p6)}. 크게 튀지 않는 하루`, color: "var(--dex-commuter)" };
+  }
 }
 
+/**
+ * Personas for the dex lines. Each title goes to exactly one line, in this order: most cancellations (if ≥5%),
+ * most ≥6-min delays, most ≥30-min delays, fewest delays, then the earliest arriver among the punctual half.
+ * The rest are slow (mean delay at or above the dex median) or ordinary. Fixed rules on observed numbers only.
+ */
+function assign(data: Data): Map<string, PersonaKey> {
+  const lines = dexLines(data);
+  const st = (l: string) => data.corridor.characters[l];
+  const left = new Set(lines);
+  const out = new Map<string, PersonaKey>();
+  const pick = (key: PersonaKey, score: (l: string) => number, ok: (l: string) => boolean = () => true) => {
+    const cand = [...left].filter(ok).sort((a, b) => score(b) - score(a))[0];
+    if (cand !== undefined) {
+      out.set(cand, key);
+      left.delete(cand);
+    }
+  };
+  const p6Median = median(lines.map((l) => st(l).p6));
+  pick("ghost", (l) => st(l).cancel, (l) => st(l).cancel >= 0.05);
+  pick("sloth", (l) => st(l).p6);
+  pick("rocket", (l) => st(l).p30);
+  pick("dog", (l) => -st(l).p6);
+  pick("rabbit", (l) => st(l).early, (l) => st(l).early >= 0.03 && st(l).p6 <= p6Median);
+  const meanMedian = median(lines.map((l) => st(l).mean));
+  for (const l of left) out.set(l, st(l).mean >= meanMedian ? "turtle" : "commuter");
+  return out;
+}
+
+let cache: { data: Data; map: Map<string, PersonaKey> } | null = null;
+
+/** Persona of a line. Lines outside the dex get the slow / ordinary rule against the dex median. */
+export function persona(line: string, data: Data): Persona | null {
+  const s = data.corridor.characters[line];
+  if (!s) return null;
+  if (cache?.data !== data) cache = { data, map: assign(data) };
+  const key = cache.map.get(line) ?? (s.mean >= median(dexLines(data).map((l) => data.corridor.characters[l].mean)) ? "turtle" : "commuter");
+  return make(key, s);
+}
+
+/** Character art for a persona; decorative, the name is always next to it. */
+export const charImg = (p: Persona, cls = "", eager = false) =>
+  `<img class="char ${cls}" src="chars/${p.key}.webp" alt="" width="400" height="400" ${eager ? "" : 'loading="lazy"'} decoding="async">`;
+
 function statBar(label: string, value: number, max: number, text: string): string {
-  return `<div class="stat"><span>${label}</span><span class="sbar"><i style="width:${Math.min(100, Math.round((value / max) * 100))}%"></i></span><span>${text}</span></div>`;
+  const w = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
+  return `<div class="stat"><span>${label}</span><span class="sbar"><i style="width:${w}%"></i></span><span>${text}</span></div>`;
 }
 
 export function characterCard(line: string, data: Data): string {
   const s = data.corridor.characters[line];
-  const p = persona(line, data);
+  const p = persona(line, data)!;
+  // Bars are relative to the most extreme line in the dex, so the cards compare with each other.
+  const all = dexLines(data).map((l) => data.corridor.characters[l]);
+  const top = (k: "mean" | "cancel" | "p30") => Math.max(...all.map((x) => x[k]));
   return `<article class="dex-card" style="--c:${p.color}">
-    <div class="dex-head"><div class="ava" aria-hidden="true">${p.emoji}</div>
-      <div><small>${esc(line)}</small><b>${p.name}</b><i>프랑크푸르트 근교 노선 · ${s.n.toLocaleString("ko-KR")}회 관찰</i></div></div>
+    <div class="dex-art">${charImg(p, "", true)}</div>
+    <div class="dex-head"><span class="badge">${esc(line)}</span><b>${p.name}</b><i>프랑크푸르트 근교 노선 · ${s.n.toLocaleString("ko-KR")}회 관찰</i></div>
     <div class="stats-rpg">
       ${statBar("성실함", 1 - s.p6, 1, pct(1 - s.p6))}
-      ${statBar("느긋함", s.mean, 8, `평균 ${s.mean}분`)}
-      ${statBar("잠수력", s.cancel, 0.12, `취소 ${pct(s.cancel)}`)}
-      ${statBar("폭주력", s.p30, 0.06, `30분↑ ${pct(s.p30)}`)}
+      ${statBar("느긋함", s.mean, top("mean"), `평균 ${s.mean}분`)}
+      ${statBar("잠수력", s.cancel, top("cancel"), `취소 ${pct(s.cancel)}`)}
+      ${statBar("폭주력", s.p30, top("p30"), `30분↑ ${pct(s.p30)}`)}
     </div>
     <p class="quote">💬 ${p.quote}</p>
     <p class="dex-foot">최악의 기록 +${s.max}분 · 6분↑ ${pct(s.p6)}</p>
@@ -68,15 +121,16 @@ export function renderDex(data: Data, selected: string): string {
   const lines = dexLines(data);
   const sel = lines.includes(selected) ? selected : lines[0];
   return `<section class="dex">
-    <h1>🚆 열차 캐릭터 도감</h1>
+    <p class="kicker">CHARACTER DEX</p>
+    <h1 class="display">열차 캐릭터 도감</h1>
     <p class="sub">프랑크푸르트 근교 ${data.corridor.routes.length}개 노선을 달리는 열차들의 성격 · 실제 기록 ${esc(data.meta.data_from)} ~ ${esc(data.meta.data_until)}</p>
     <div class="dex-tabs" role="tablist">${lines.map((l) => `<button role="tab" data-line="${esc(l)}" aria-selected="${l === sel}" class="${l === sel ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
     ${characterCard(sel, data)}
     <div class="dex-mini">${lines
       .filter((l) => l !== sel)
       .map((l) => {
-        const p = persona(l, data);
-        return `<button class="m" data-line="${esc(l)}" style="--c:${p.color}"><span aria-hidden="true">${p.emoji}</span><b>${esc(l)}</b><small>${p.name}</small></button>`;
+        const p = persona(l, data)!;
+        return `<button class="m" data-line="${esc(l)}" style="--c:${p.color}">${charImg(p)}<b>${esc(l)}</b><small>${p.name}</small></button>`;
       })
       .join("")}</div>
   </section>`;
