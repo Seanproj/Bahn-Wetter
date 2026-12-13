@@ -3,6 +3,7 @@
 import type { Data, DayType, Direction, Forecast, LiveTrain } from "./data";
 import { DAYTYPES } from "./data";
 import { DAYTYPE_LABEL, formatDate, type BerlinNow } from "./time";
+import { charImg, persona } from "./fun";
 import { freqText, pct, sampleNote, weatherOf } from "./weather";
 
 export interface Ctx {
@@ -31,14 +32,11 @@ function icon(f: Forecast | null | undefined, data: Data, cls = ""): string {
 
 /** Data attributes so a tap can open the detail sheet. Corridor cells also pass line + direction. */
 function detailAttrs(title: string, f: Forecast, trip?: { line: string; direction: Direction }): string {
-  return `data-detail='${esc(JSON.stringify({ title, f, trip }))}' role="button"`;
+  // No role=button: these are list items / table cells, and a role would break that structure for screen readers.
+  return `data-detail='${esc(JSON.stringify({ title, f, trip }))}' aria-haspopup="dialog"`;
 }
 
 // ── Home: today's fortune (운세) ─────────────────────────────────────────
-
-export function homeSky(): string {
-  return "fortune";
-}
 
 
 /** The fortune grade as a coloured word; colour follows the level name. */
@@ -79,16 +77,16 @@ export function directionOverall(data: Data, dir: Direction, dayType: DayType, h
 }
 
 /** Route chips (Darmstadt / 공항 / …) and a from/to toggle for the selected route. */
-function routePicker(data: Data, ctx: Ctx, dark = false): string {
+function routePicker(data: Data, ctx: Ctx): string {
   const cur = routeOf(data, ctx.direction);
   const chips = data.corridor.routes
     .map((r) => `<button class="chip${r.code === cur.code ? " on" : ""}" data-route="${esc(r.code)}" aria-pressed="${r.code === cur.code}">${esc(r.label)}</button>`)
     .join("");
   const b = (d: Direction) =>
     `<button data-direction="${esc(d)}" class="${ctx.direction === d ? "on" : ""}" aria-pressed="${ctx.direction === d}">${esc(dirText(data, d))}</button>`;
-  return `<div class="route-picker${dark ? " dark" : ""}">
+  return `<div class="route-picker">
     <div class="chips routes" role="group" aria-label="노선">${chips}</div>
-    <div class="toggle${dark ? " dark" : ""}" role="group" aria-label="방향">${b(cur.out)}${b(cur.in)}</div>
+    <div class="toggle" role="group" aria-label="방향">${b(cur.out)}${b(cur.in)}</div>
   </div>`;
 }
 
@@ -105,6 +103,30 @@ export function luckyHours(data: Data, dir: Direction, dayType: DayType, window:
   return { lucky: by(1), careful: by(-1) };
 }
 
+/** Origin and destination labels of a direction, e.g. { from: "Frankfurt", to: "공항" }. */
+export function routeEnds(data: Data, dir: Direction): { from: string; to: string } {
+  const [from, to] = dirText(data, dir).split(" → ");
+  return { from, to };
+}
+
+/** Title of the day's fortune: 출근 / 퇴근 on weekday rush windows, 열차 otherwise (weekends, holidays, nights). */
+export function fortuneTitle(ctx: Ctx, windowLabel: string): [string, string] {
+  const isToday = ctx.dayType === ctx.today;
+  const kind = ctx.dayType !== "weekday" ? "열차" : !isToday || windowLabel === "오늘 아침" ? "출근" : windowLabel === "오늘 저녁" ? "퇴근" : "열차";
+  return [isToday ? "오늘의" : DAYTYPE_LABEL[ctx.dayType], `${kind} 운세`];
+}
+
+/** Ticket row cells: lucky / careful hour and the hub's grade. A "careful" hour that is still good says so. */
+export function ticketRow(data: Data, luck: ReturnType<typeof luckyHours>, hub: Forecast): string {
+  const cell = (label: string, value: string) => `<div><small>${label}</small><b>${value}</b></div>`;
+  const good = (f: Forecast) => ["sunny", "partly"].includes(weatherOf(f, data.meta).name);
+  return [
+    luck ? cell("🍀 행운의 시간", `${luck.lucky.h}시 ${gradeTag(luck.lucky.f, data, "plain")}`) : "",
+    luck ? (good(luck.careful.f) ? cell("😌 조심할 시간", "없음") : cell("⚠️ 조심할 시간", `${luck.careful.h}시 ${gradeTag(luck.careful.f, data, "plain")}`)) : "",
+    cell("🚉 중앙역 총운", gradeTag(hub, data, "plain")),
+  ].join("");
+}
+
 export function renderHome(data: Data, ctx: Ctx): string {
   const { meta, hub, corridor } = data;
   const day = hub.daytypes[ctx.dayType];
@@ -114,43 +136,30 @@ export function renderHome(data: Data, ctx: Ctx): string {
   // same hours as the train pick; a window too short to compare widens to the rest of the day
   const rest = Array.from({ length: 24 - (window.hours[0] ?? 6) }, (_, i) => (window.hours[0] ?? 6) + i);
   const luck = luckyHours(data, ctx.direction, ctx.dayType, window.hours) ?? luckyHours(data, ctx.direction, ctx.dayType, rest);
-  const title = isToday
-    ? { "오늘 아침": "오늘의 출근 운세", "오늘 저녁": "오늘의 퇴근 운세" }[window.label] ?? "오늘 밤 열차 운세"
-    : `${DAYTYPE_LABEL[ctx.dayType]} 출근 운세`;
+  const [t1, t2] = fortuneTitle(ctx, window.label);
+  const ends = routeEnds(data, ctx.direction);
+  const no = `${String(ctx.now.month).padStart(2, "0")}${String(ctx.now.day).padStart(2, "0")}`;
 
-  const slip = best
+  const main = best
     ? (() => {
         const w = weatherOf(best.f, meta);
-        const others = linesOf(data, ctx.direction)
-          .filter((l) => l !== best.line)
-          .map((l) => ({ l, f: corridor.cells[ctx.direction][ctx.dayType][l]?.hours[String(best.hour)] }))
-          .filter((o): o is { l: string; f: Forecast } => !!o.f && o.f.p6 !== null)
-          .sort((a, b) => a.f.p6! - b.f.p6!);
-        return `<div class="slip">
-          <div class="slip-grade"><div class="stamp g-${w.name}">${esc(w.fortune ?? w.label)}</div>
-            <div><b>${best.hour}시대 ${esc(best.line)} 타는 당신</b>
-            <span>늦을 확률 ${pct(best.f.p6)} · ${freqText(best.f.p6!)} 늦음</span></div></div>
-          <p class="slip-msg">${esc(w.fortune_text ?? w.text)}<br><em>${best.hour}시대 ${esc(best.line)}</em>${
-            ["storm", "rain"].includes(w.name) ? "이 그나마 가장 나은 선택." : "이 오늘의 행운 열차."}</p>
-          ${luck ? `<div class="slip-lucky">
-            <div>🍀 행운의 시간<b>${luck.lucky.h}시 · ${gradeTag(luck.lucky.f, data, "plain")}</b></div>
-            <div>⚠️ 조심할 시간<b>${luck.careful.h}시 · ${gradeTag(luck.careful.f, data, "plain")}</b></div>
-          </div>` : ""}
-        </div>
-        <div class="share-row">
-          <button type="button" class="share-btn" data-share="${esc(shareText(data, ctx, best, w))}">📤 내 운세 공유하기</button>
-          <button type="button" class="share-btn ghost" data-card>🖼️ 오늘의 카드</button>
-        </div>
-        ${others.length ? `<p class="others-title">같은 ${best.hour}시대 다른 열차</p>
-        <ol class="others">${others
-          .map(({ l, f }) => {
-            const ow = weatherOf(f, meta);
-            return `<li ${detailAttrs(`${l} · ${best.hour}시 출발`, f, { line: l, direction: ctx.direction })} tabindex="0">
-              <span class="badge">${esc(l)}</span><span class="t"><b>${pct(f.p6)}</b> · ${esc((ow.fortune_text ?? ow.text).split(".")[0])}.</span>${gradeTag(f, data)}</li>`;
-          })
-          .join("")}</ol>` : ""}`;
+        const p = persona(best.line, data);
+        return `<div class="t-main"><div class="stamp g-${w.name}">${esc(w.fortune ?? w.label)}</div>
+            <div class="who"><b>${best.hour}시대 ${esc(best.line)} 타는 당신</b>
+            <span>늦을 확률 ${pct(best.f.p6)} · ${freqText(best.f.p6!)} 늦음</span>
+            ${p ? `<span class="persona-chip">${p.emoji} ${esc(p.name)}</span>` : ""}</div></div>
+          <p class="t-msg">${esc(w.fortune_text ?? w.text)} <em>${best.hour}시대 ${esc(best.line)}</em>${
+            ["storm", "rain"].includes(w.name) ? "이 그나마 가장 나은 선택." : "이 오늘의 행운 열차."}</p>`;
       })()
-    : `<div class="slip"><p class="slip-msg">이 시간대에는 운세를 볼 만큼 기록이 없어요.</p></div>`;
+    : `<p class="t-msg">이 시간대에는 운세를 볼 만큼 기록이 없어요.</p>`;
+
+  const others = best
+    ? linesOf(data, ctx.direction)
+        .filter((l) => l !== best.line)
+        .map((l) => ({ l, f: corridor.cells[ctx.direction][ctx.dayType][l]?.hours[String(best.hour)] }))
+        .filter((o): o is { l: string; f: Forecast } => !!o.f && o.f.p6 !== null)
+        .sort((a, b) => a.f.p6! - b.f.p6!)
+    : [];
 
   const total = day.overall;
   const nowF = isToday ? day.hours[String(ctx.now.hour)] : undefined;
@@ -174,15 +183,42 @@ export function renderHome(data: Data, ctx: Ctx): string {
     .join("");
 
   return `
+  <div class="home-grid">
   <section class="fortune">
-    <p class="f-kicker">BAHN-WETTER</p>
-    <h1>🔮 ${title}</h1>
-    <p class="f-sub">${isToday ? formatDate(ctx.now, meta) : `${DAYTYPE_LABEL[ctx.dayType]}`} · ${esc(dirText(data, ctx.direction))}</p>
-    ${routePicker(data, ctx, true)}
-    ${slip}
+    <p class="kicker"><span>BAHN-WETTER</span><span>No. ${no}</span></p>
+    <h1 class="display">${t1}<br><em>${t2}</em> 🔮</h1>
+    <p class="f-sub">${isToday ? formatDate(ctx.now, meta) : DAYTYPE_LABEL[ctx.dayType]}</p>
+    <div class="ticket-wrap">
+    ${best && persona(best.line, data) ? charImg(persona(best.line, data)!, "peek", true) : ""}
+    <article class="ticket">
+      <details class="route-switch">
+        <summary><span class="end"><small>FROM</small><b>${esc(ends.from)}</b></span><span class="arrow" aria-hidden="true">→</span>
+          <span class="end to"><small>TO</small><b>${esc(ends.to)}</b></span><span class="chg">노선 바꾸기</span></summary>
+        ${routePicker(data, ctx)}
+      </details>
+      ${main}
+      <div class="tear" aria-hidden="true"></div>
+      <div class="t-row">${ticketRow(data, luck, total)}</div>
+      <div class="barcode" aria-hidden="true"></div>
+    </article>
+    </div>
+    ${best ? `<div class="share-row">
+      <button type="button" class="share-btn" data-share="${esc(shareText(data, ctx, best, weatherOf(best.f, meta)))}">📤 내 운세 공유하기</button>
+      <button type="button" class="share-btn ghost" data-card>🖼️ 오늘의 카드</button>
+    </div>` : ""}
   </section>
 
+  <div class="home-side">
   ${weeklyTeaser(data)}
+
+  ${others.length ? `<section class="others-wrap"><p class="others-title">같은 ${best!.hour}시대 다른 열차</p>
+    <ol class="others">${others
+      .map(({ l, f }) => {
+        const ow = weatherOf(f, meta);
+        return `<li ${detailAttrs(`${l} · ${best!.hour}시 출발`, f, { line: l, direction: ctx.direction })} tabindex="0">
+          <span class="badge">${esc(l)}</span><span class="t"><b>${pct(f.p6)}</b> · ${esc((ow.fortune_text ?? ow.text).split(".")[0])}.</span>${gradeTag(f, data)}</li>`;
+      })
+      .join("")}</ol></section>` : ""}
 
   <section class="card total">
     <h2>${esc(meta.stations[hub.station])} ${isToday ? "오늘의" : DAYTYPE_LABEL[ctx.dayType]} 총운</h2>
@@ -206,7 +242,9 @@ export function renderHome(data: Data, ctx: Ctx): string {
     <ol class="strip" aria-label="시간대별 지연 확률">${strip}</ol>
     <h3>노선별 <small>하루 전체</small></h3>
     <ol class="lines">${lines}</ol>
-  </details>`;
+  </details>
+  </div>
+  </div>`;
 }
 
 /** Text for the share sheet: grade, train and odds, so the post reads well without the link preview. */
@@ -266,11 +304,6 @@ function bestWindow(ctx: Ctx): { label: string; hours: number[] } {
   return { label: "지금부터", hours: range(h, 23) };
 }
 
-export function commuteSky(data: Data, ctx: Ctx): string {
-  const f = directionOverall(data, ctx.direction, ctx.dayType);
-  return weatherOf(f && { ...f, pc: null }, data.meta).name; // sky follows delays; cancellations show per cell
-}
-
 export function renderCommute(data: Data, ctx: Ctx): string {
   const { corridor } = data;
   const lines = linesOf(data, ctx.direction);
@@ -301,15 +334,15 @@ export function renderCommute(data: Data, ctx: Ctx): string {
     .join("");
 
   return `
-  <section class="hero compact">
-    <p class="date">${isToday ? formatDate(ctx.now, data.meta) : `${DAYTYPE_LABEL[ctx.dayType]} 예보`}</p>
-    <h1>출퇴근 예보</h1>
+  <section class="page-head">
+    <p class="kicker"><span>COMMUTE</span><span>${isToday ? formatDate(ctx.now, data.meta) : `${DAYTYPE_LABEL[ctx.dayType]} 예보`}</span></p>
+    <h1 class="display">출퇴근 예보</h1>
     ${routePicker(data, ctx)}
   </section>
 
   ${dayChips(ctx)}
 
-  <section class="card best">
+  <section class="card best paper">
     <h2>${window.label} 가장 맑은 열차</h2>
     ${best ? `<p class="best-line" ${detailAttrs(`${best.line} · ${best.hour}시 출발`, best.f, { line: best.line, direction: ctx.direction })} tabindex="0">
         ${icon(best.f, data, "md")}
@@ -371,7 +404,7 @@ function liveCorridor(data: Data, ctx: Ctx): string {
       </li>`;
     })
     .join("");
-  return `<section class="card live">
+  return `<section class="card live board">
     <h2><span class="live-dot" aria-hidden="true"></span>곧 출발 <small>실시간 ${live.snapshot.slice(11)} · ${esc(toLabel(data, ctx.direction))} 도착 6분↑ 확률</small></h2>
     <ol class="live-list">${rows}</ol>
     <p class="note">지금 지연을 반영한 확률이에요. 출발이 늦을수록 도착 지연 확률이 크게 올라가요.</p>
@@ -403,7 +436,7 @@ export function renderAbout(data: Data): string {
     })
     .join("");
   return `
-  <section class="hero compact"><h1>Bahn-Wetter 소개</h1></section>
+  <section class="page-head"><p class="kicker"><span>ABOUT</span></p><h1 class="display">Bahn-Wetter 소개</h1></section>
   <section class="card prose">
     <h2>이게 뭔가요?</h2>
     <p>Frankfurt (Main) Hbf와 프랑크푸르트 근교 노선(${data.corridor.routes.map((r) => esc(r.label)).join(" · ")})의 열차 지연 확률을 운세·캐릭터·뽑기로 보여주는 비공식 재미용 서비스예요.
@@ -442,6 +475,7 @@ export function renderAbout(data: Data): string {
        라이선스: <a href="${meta.attribution.license_url}" rel="noopener">CC BY 4.0</a>.
        원본 운행 기록을 이 서비스에서 확률로 집계·가공했어요.
        실시간 정보: Deutsche Bahn Timetables API (DB API Marketplace).</p>
+    <p>제목 글꼴: Black Han Sans (SIL Open Font License) · 열차 캐릭터: 이 서비스에서 Blender로 직접 만든 그림이에요.</p>
     <p>이 사이트는 Deutsche Bahn과 관련 없는 비공식 서비스이며, Deutsche Bahn이 내용을 보증하지 않아요.</p>
     <h2>공유 카드</h2>
     <p>매일 아침 그날의 예보 카드(1080×1350)가 자동으로 만들어져요: <button type="button" class="link-btn" data-card>오늘의 카드 보기</button></p>

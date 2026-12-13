@@ -57,8 +57,15 @@ Tone: fun and shareable, not a precision tool. UI language: Korean (de/en later)
 - Route picker = route chips + from/to toggle; switching route keeps the travel direction. The share card's
   main slip uses the first route; its "오늘의 노선 운세" row shows every route's all-day average.
 - The dex shows the 12 busiest lines across all routes.
-- Themes per route via body[data-sky]: home/card = "fortune" (night + paper slip), ranking = "dex",
-  commute/about keep the weather sky.
+- One brand scene on every page: night sky + paper "fortune ticket" (FROM → TO, stamp, tear line, barcode).
+  The site is dark-only (color-scheme: dark). body[data-page] names the route for page-specific layout.
+  Titles, grades and big numbers use the display face `BW Display` = Black Han Sans (OFL) subset to the Hangul
+  in site/src + configs by site/scripts/subset_display_font.py (~35 KB, site/public/fonts/); re-run it after
+  adding new Korean copy, missing glyphs fall back to the system font.
+- Characters: one Blender-rendered toy train per persona (art/characters.py → site/public/chars/<key>.webp).
+  Personas (fun.ts) are rank-based and unique per title: 잠수왕 (most cancels ≥5%), 지각대장 (most ≥6 min),
+  폭주기관차 (most ≥30 min), 성실한 모범생 (fewest ≥6 min), 성격 급한 토끼 (earliest among the punctual half);
+  the rest 느긋한 거북이 / 무난한 통근러 by mean delay vs the dex median. Stat bars are relative to the dex max.
 - The "가장 맑은 열차" pick ranks by P(bad trip) = p_cancel + (1 − p_cancel)·p_delay6 plus a small-sample
   penalty 0.67·sqrt(b(1−b)/n), and never picks 🌪️.
 - The ranking is observed data for the last 7 days *of the data*, not the calendar week — always show its dates.
@@ -71,8 +78,8 @@ Tone: fun and shareable, not a precision tool. UI language: Korean (de/en later)
   offline) and hashed assets/icons (cache-first); cards, manifest and other origins (live.json) go straight to the network. In-app browsers (Threads = "Barcelona" UA, Instagram, KakaoTalk, …)
   get a banner to open the real browser; iOS Safari / Chrome get a dismissible home-screen hint on the home tab.
   Sharing falls back from the share sheet to clipboard to a manual-copy sheet. No tracking; only preferences in localStorage.
-- `#/card?date=YYYY-MM-DD` renders the share card for any day; animated sky layers live in `#sky` and stop
-  under prefers-reduced-motion.
+- `#/card?date=YYYY-MM-DD` renders the share card (ticket + the morning pick's character) for any day.
+  Motion (stamp, gacha, live dot) stops under prefers-reduced-motion.
 
 ## Layout
 ```
@@ -97,6 +104,7 @@ config/
   live.yaml            URL of the published live.json (raw.githubusercontent.com, branch live-data) + max age
 site/                Vite + vanilla TS static site (src/: data, time, weather, views, fun, ranking, card, install, main)
 cards/               make_card.py: Playwright screenshot of #/card → cards/out/ (gitignored)
+art/                 characters.py: Blender (bpy) renders of the persona trains → site/public/chars/*.webp
 .github/workflows/   refresh-data.yml (monthly data), deploy.yml (Pages + daily card), live.yml (15-min live feed)
 tests/               pytest; fixtures/timetables = real API responses (2026-09-09 20:36 Berlin), gzipped
 reports/             phase reports, backtest results
@@ -118,6 +126,8 @@ uv run python pipeline/live.py --out live/live.json   # live snapshot (skips wit
 uv run python pipeline/live.py --fixtures tests/fixtures/timetables --now 2026-09-09T20:36 --out /tmp/live.json
 uv run pytest -q tests
 uv run --group cards python cards/make_card.py [--date YYYY-MM-DD]   # 1080×1350 share card → cards/out/
+uv run --no-project --python 3.11 --with bpy --with pillow python art/characters.py [persona ...] [--webp-only]
+uv run --no-project --with fonttools --with brotli python site/scripts/subset_display_font.py   # after new Korean copy
 #   needs site/dist; set CHROMIUM_PATH=/opt/pw-browsers/chromium in the cloud container
 ```
 

@@ -1,10 +1,10 @@
 import "./style.css";
 import { loadData, loadLive, type Data, type DayType, type Direction, type Forecast } from "./data";
-import { cardSky, renderCard } from "./card";
+import { renderCard } from "./card";
 import { gachaBlock, spin } from "./fun";
 import { renderRanking } from "./ranking";
 import { berlinDay, berlinNow, dayTypeOf } from "./time";
-import { commuteSky, conditionalTable, esc, homeSky, renderAbout, renderCommute, renderFooter, renderHome, type Ctx } from "./views";
+import { conditionalTable, esc, renderAbout, renderCommute, renderFooter, renderHome, type Ctx } from "./views";
 import { pct, sampleNote, weatherOf } from "./weather";
 import { bannerHtml, copyText, detectEnv, dismiss, hintHtml, registerServiceWorker } from "./install";
 
@@ -106,17 +106,16 @@ function render() {
   const ctx: Ctx = { now: at, today, dayType: r === "card" ? today : (dayType ?? today), direction };
   document.body.classList.toggle("card-mode", r === "card");
   const view = {
-    home: () => [renderHome(data, ctx), homeSky()],
-    commute: () => [renderCommute(data, ctx), commuteSky(data, ctx)],
-    ranking: () => [renderRanking(data, dexLine), "dex"],
-    about: () => [renderAbout(data), "about"],
-    card: () => [renderCard(data, ctx), cardSky()],
+    home: () => renderHome(data, ctx),
+    commute: () => renderCommute(data, ctx),
+    ranking: () => renderRanking(data, dexLine),
+    about: () => renderAbout(data),
+    card: () => renderCard(data, ctx),
   }[r];
-  const [html, sky] = view();
-  app.innerHTML = html;
+  app.innerHTML = view();
   banner.innerHTML = r === "card" ? "" : bannerHtml(env);
   hint.innerHTML = r === "home" ? hintHtml(env, installPrompt !== null) : "";
-  document.body.dataset.sky = sky;
+  document.body.dataset.page = r;
   document.querySelectorAll<HTMLAnchorElement>("nav.tabs a").forEach((a) => {
     a.setAttribute("aria-current", a.dataset.route === r ? "page" : "false");
   });

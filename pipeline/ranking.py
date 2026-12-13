@@ -16,7 +16,7 @@ import pandas as pd
 DAYS = 7
 MIN_LINE_RUNS = 50
 MIN_TRAIN_RUNS_HUB = 4
-MIN_TRAIN_RUNS_CORRIDOR = 3
+MIN_TRAIN_RUNS_CORRIDOR = 5  # 3 let a train with 3 late runs share "100%" with four others
 MIN_RUNS_BEST = 5  # "most punctual" needs a steadier record, and no cancellations
 TOP = 5
 
